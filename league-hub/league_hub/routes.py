@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 import re
 import secrets
 from functools import wraps
@@ -38,6 +40,23 @@ def _find_key(obj, key):
         if found:
             return found
     return None
+
+
+def _guid_from_id_token(id_token):
+    """Read the user's GUID from the OpenID id_token claims.
+
+    The token came directly from Yahoo's token endpoint over HTTPS in a server-to-server
+    exchange, so its claims are read without re-verifying the signature.
+    """
+    if not id_token or id_token.count(".") != 2:
+        return None
+    payload = id_token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)  # restore base64 padding
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    return claims.get("xoauth_yahoo_guid") or claims.get("sub")
 
 
 def _guid_from_users_api(access_token):
@@ -100,7 +119,7 @@ def yahoo_callback():
     if not guid:
         # Log and return key names only (never values) so we can see what Yahoo sent.
         current_app.logger.warning("Yahoo token response keys: %s", sorted(body.keys()))
-        guid = _guid_from_users_api(body.get("access_token"))
+        guid = _guid_from_id_token(body.get("id_token")) or _guid_from_users_api(body.get("access_token"))
     if not guid:
         return jsonify(error="no_guid_in_token_response", token_keys=sorted(body.keys())), 502
     db = get_db()
