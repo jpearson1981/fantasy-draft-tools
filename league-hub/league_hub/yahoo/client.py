@@ -7,7 +7,7 @@ import requests
 AUTH_URL = "https://api.login.yahoo.com/oauth2/request_auth"
 TOKEN_URL = "https://api.login.yahoo.com/oauth2/get_token"
 API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2"
-SCOPE = "fspt-r"  # Fantasy Sports, read-only
+SCOPE = "openid fspt-r"  # OpenID returns the user's GUID; Fantasy Sports is read-only
 
 
 class YahooAuthError(Exception):
