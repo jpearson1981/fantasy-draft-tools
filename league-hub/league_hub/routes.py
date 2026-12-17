@@ -23,6 +23,35 @@ def _client():
     return current_app.extensions["yahoo_client"]
 
 
+def _find_key(obj, key):
+    """Return the first non-empty value stored under `key` anywhere in a nested JSON structure."""
+    if isinstance(obj, dict):
+        if obj.get(key):
+            return obj[key]
+        children = obj.values()
+    elif isinstance(obj, list):
+        children = obj
+    else:
+        return None
+    for child in children:
+        found = _find_key(child, key)
+        if found:
+            return found
+    return None
+
+
+def _guid_from_users_api(access_token):
+    """Fallback when the token response has no GUID: ask the Fantasy API who the user is."""
+    if not access_token:
+        return None
+    try:
+        data = _client().get("users;use_login=1", access_token)
+    except Exception:
+        current_app.logger.exception("Yahoo users lookup failed")
+        return None
+    return _find_key(data, "guid")
+
+
 def _cipher():
     return current_app.extensions["cipher"]
 
@@ -69,7 +98,11 @@ def yahoo_callback():
     body = _client().exchange_code(code)
     guid = body.get("xoauth_yahoo_guid")
     if not guid:
-        return jsonify(error="no_guid_in_token_response"), 502
+        # Log and return key names only (never values) so we can see what Yahoo sent.
+        current_app.logger.warning("Yahoo token response keys: %s", sorted(body.keys()))
+        guid = _guid_from_users_api(body.get("access_token"))
+    if not guid:
+        return jsonify(error="no_guid_in_token_response", token_keys=sorted(body.keys())), 502
     db = get_db()
     user_id = services.upsert_user(db, guid)
     services.store_tokens(db, _cipher(), user_id, body)
